@@ -125,6 +125,8 @@ export async function readDataFile(
 		});
 		stream.inner.on('end', () => finalize(true));
 		stream.inner.on('error', () => finalize(false));
+		// Covers a consumer that stops early: the source closes without an error.
+		stream.inner.on('close', () => finalize(false));
 	}
 
 	// Decompress the stream if needed

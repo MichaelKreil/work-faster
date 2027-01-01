@@ -83,6 +83,18 @@ describe('readDataFile', () => {
 		vi.mocked(read).mockResolvedValue({ stream, size: buffer.length });
 	}
 
+	/** A source that never ends, so it only closes if the reader closes it. */
+	function mockEndlessSource() {
+		vi.clearAllMocks();
+		const source = new Readable({
+			read() {
+				this.push('line\n'.repeat(1024 * 1024));
+			},
+		});
+		vi.mocked(read).mockResolvedValue({ stream: new WFReadable(source), size: 1e9 });
+		return source;
+	}
+
 	describe('should parse compressed and formatted files correctly', () => {
 		for (const f of formats) {
 			describe('format: ' + f.format, () => {
@@ -130,6 +142,15 @@ describe('readDataFile', () => {
 		// close(false) keeps the partial value and terminates the terminal line.
 		expect(mockProgressBarClose).toHaveBeenCalledTimes(1);
 		expect(mockProgressBarClose).toHaveBeenCalledWith(false);
+	});
+
+	it('should finalize the progress bar when reading stops early', async () => {
+		mockEndlessSource();
+		const reader = await readDataFile('file.txt', { progress: true, format: 'lines' });
+		for await (const _ of reader) break;
+		await new Promise((r) => setTimeout(r, 20));
+
+		expect(mockProgressBarClose).toHaveBeenCalledTimes(1);
 	});
 
 	it('should pass CSV options to the parser', async () => {
