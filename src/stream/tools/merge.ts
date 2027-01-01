@@ -1,5 +1,6 @@
 import { Duplex, type Readable, type Writable } from 'node:stream';
 import { WFReadable, WFTransform, WFWritable } from '../classes.js';
+import { connect, prematureClose } from '../connect.js';
 
 // Overloads for `merge`
 export function merge<B, C>(a: WFReadable<B>, b: WFTransform<B, C>): WFReadable<C>;
@@ -21,20 +22,21 @@ export function merge<A, B, C>(
 ): WFReadable<C> | WFWritable<A> | WFTransform<A, C> {
 	// Case 1: Merging a WFReadable with a WFTransform to produce a WFReadable
 	if (a instanceof WFReadable && b instanceof WFTransform) {
-		return new WFReadable(a.inner.pipe(b.inner));
+		connect(a.inner, b.inner);
+		return new WFReadable(b.inner);
 	}
 
 	// Case 2: Merging a WFTransform with a WFWritable to produce a WFWritable.
 	// The destination is passed as the tail so that end() waits for it to finish
 	// rather than resolving as soon as the transform has taken the last chunk.
 	if (a instanceof WFTransform && b instanceof WFWritable) {
-		a.inner.pipe(b.inner);
-		return new WFWritable(a.inner, b.inner);
+		connect(a.inner, b.inner);
+		return new WFWritable(a.inner, b.tail);
 	}
 
 	// Case 3: Merging two WFTransforms to produce a WFTransform
 	if (a instanceof WFTransform && b instanceof WFTransform) {
-		a.inner.pipe(b.inner);
+		connect(a.inner, b.inner);
 		return new WFTransform(new DuplexWrapper(a.inner, b.inner));
 	}
 
@@ -67,8 +69,12 @@ class DuplexWrapper extends Duplex {
 			}
 		});
 		this._readable.once('end', () => this.push(null));
-		this._writable.on('error', (err) => this.emit('error', err));
-		this._readable.on('error', (err) => this.emit('error', err));
+		// destroy() reports only the first error, however many stages fail with it.
+		this._writable.on('error', (err) => this.destroy(err));
+		this._readable.on('error', (err) => this.destroy(err));
+		this._readable.once('close', () => {
+			if (!this._readable.readableEnded) this.destroy(prematureClose());
+		});
 	}
 
 	_write(input: unknown, encoding: BufferEncoding, done: (error?: Error | null) => void) {

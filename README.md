@@ -88,6 +88,11 @@ Shares `forEachAsync`'s failure behaviour described above.
 
 # Stream Namespace
 
+Streams connected with `pipe` or `merge` share errors and cleanup. If a stream
+fails or closes early, everything after it fails with the same error, so a
+`try`/`catch` around the consumer sees it. If the consumer stops early, the
+source is destroyed once nothing else reads from it.
+
 ## class: `WFReadable`
 
 A custom readable stream wrapper.

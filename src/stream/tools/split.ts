@@ -149,7 +149,7 @@ export async function* asLines(
 		}
 	} finally {
 		// Destroy the splitter so a consumer that breaks early doesn't leak
-		// the splitter (and the source stream piped into it).
+		// it. That also destroys the source stream piped into it.
 		if (!splitter.inner.destroyed) splitter.inner.destroy();
 	}
 }
