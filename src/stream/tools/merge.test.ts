@@ -66,9 +66,30 @@ describe('merge function', () => {
 		expect(received).toEqual(['2', '4']);
 	});
 
+	it('should wait for the final destination when merging into a merged writable', async () => {
+		const received: number[] = [];
+		const writable = wrapWrite(async (item: number) => {
+			await new Promise((r) => setTimeout(r, 20));
+			received.push(item);
+		});
+		const inner = merge(
+			wrapTransform((data: number) => data + 1),
+			writable,
+		);
+		const merged = merge(
+			wrapTransform((data: number) => data * 2),
+			inner,
+		);
+		await merged.write(1);
+		await merged.write(2);
+		await merged.end();
+
+		expect(received).toEqual([3, 5]);
+	});
+
 	it('should reject end() when the destination fails instead of crashing', async () => {
-		// `pipe` does not forward the destination's error to the transform, so
-		// without an explicit listener this is an unhandled 'error' event.
+		// Without an explicit listener on the destination this is an unhandled
+		// 'error' event.
 		const transform = wrapTransform((data: number) => data);
 		const writable = wrapWrite(async () => {
 			throw new Error('destination failed');

@@ -123,8 +123,9 @@ describe('readDataFile', () => {
 		const errorStream = new Readable({ read() {} });
 		vi.mocked(read).mockResolvedValue({ stream: new WFReadable(errorStream), size: 100 });
 
-		await readDataFile('file.txt', { progress: true, format: 'lines' });
-		errorStream.emit('error', new Error('boom'));
+		const reader = await readDataFile('file.txt', { progress: true, format: 'lines' });
+		setImmediate(() => errorStream.destroy(new Error('boom')));
+		await expect(toArray(reader)).rejects.toThrow('boom');
 
 		// close(false) keeps the partial value and terminates the terminal line.
 		expect(mockProgressBarClose).toHaveBeenCalledTimes(1);

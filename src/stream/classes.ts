@@ -1,5 +1,6 @@
 import { Duplex, Readable, Transform, Writable } from 'node:stream';
 import { finished } from 'node:stream/promises';
+import { connect } from './connect.js';
 import { merge } from './tools/merge.js';
 
 /**
@@ -16,20 +17,22 @@ function writeToInner(inner: Writable, content: unknown): Promise<void> {
 		}
 
 		let settled = false;
-		const onDrain = () => {
+		const settle = (err?: Error) => {
 			if (settled) return;
 			settled = true;
 			inner.removeListener('error', onError);
-			resolve();
-		};
-		const onError = (err: Error) => {
-			if (settled) return;
-			settled = true;
 			inner.removeListener('drain', onDrain);
-			reject(err ?? new Error('Stream error during write'));
+			inner.removeListener('close', onClose);
+			if (err) reject(err);
+			else resolve();
 		};
+		const onDrain = () => settle();
+		const onError = (err: Error) => settle(err ?? new Error('Stream error during write'));
+		// A stream can be destroyed without an error, and then never drains.
+		const onClose = () => settle(new Error('Stream was closed during write'));
 
 		inner.once('error', onError);
+		inner.once('close', onClose);
 		let flushed: boolean;
 		try {
 			flushed = inner.write(content, (err) => {
@@ -40,14 +43,8 @@ function writeToInner(inner: Writable, content: unknown): Promise<void> {
 			return;
 		}
 
-		if (flushed) {
-			if (settled) return;
-			settled = true;
-			inner.removeListener('error', onError);
-			resolve();
-		} else {
-			inner.once('drain', onDrain);
-		}
+		if (flushed) settle();
+		else if (!settled) inner.once('drain', onDrain);
 	});
 }
 
@@ -68,7 +65,8 @@ function endInner(inner: Writable): Promise<void> {
 			reject(err ?? new Error('Stream error during end'));
 		};
 		inner.once('error', onError);
-		inner.end(() => {
+		inner.end((err?: Error | null) => {
+			if (err) return onError(err);
 			if (settled) return;
 			settled = true;
 			inner.removeListener('error', onError);
@@ -92,10 +90,10 @@ export class WFReadable<O = unknown> {
 	pipe<T>(destination: WFWritable<O> | WFTransform<O, T>): WFWritable<O> | WFTransform<O, T>;
 	pipe<T>(destination: WFWritable<O> | WFTransform<O, T>): WFWritable<O> | WFTransform<O, T> {
 		if (destination instanceof Duplex) {
-			this.inner.pipe(destination);
+			connect(this.inner, destination);
 			return new WFTransform(destination);
 		}
-		this.inner.pipe(destination.inner);
+		connect(this.inner, destination.inner);
 		return destination;
 	}
 
@@ -125,10 +123,10 @@ export class WFTransform<I = unknown, O = I> {
 	pipe<T>(destination: Duplex | Transform): WFTransform<O, T>;
 	pipe<T>(destination: WFTransform<O, T> | WFWritable<O> | Duplex | Transform): WFTransform<O, T> | WFWritable<O> {
 		if (destination instanceof Duplex) {
-			this.inner.pipe(destination);
+			connect(this.inner, destination);
 			return new WFTransform(destination);
 		}
-		this.inner.pipe(destination.inner);
+		connect(this.inner, destination.inner);
 		return destination;
 	}
 
@@ -173,10 +171,9 @@ export class WFWritable<I = unknown> {
 		this.inner = inner;
 		this.tail = tail;
 		if (tail !== inner) {
-			// `pipe` does not forward a destination's error to its source, and
-			// nothing else is listening on the destination, so an 'error' there
+			// Nothing else is listening on the destination, so an 'error' there
 			// would be an unhandled event and take down the process. Capture it
-			// and report it from end() instead.
+			// and report it from write() and end() instead.
 			tail.on('error', (err: Error) => {
 				this.tailError ??= err;
 			});
@@ -184,8 +181,12 @@ export class WFWritable<I = unknown> {
 	}
 
 	// Write method that respects backpressure and rejects on stream errors
-	write(content: I): Promise<void> {
-		return writeToInner(this.inner, content);
+	async write(content: I): Promise<void> {
+		try {
+			await writeToInner(this.inner, content);
+		} catch (err) {
+			throw this.tailError ?? err;
+		}
 	}
 
 	// End method that finalizes the stream and every stage downstream of it
