@@ -33,6 +33,7 @@ function splitSlow(
 ): WFTransform<Buffer | string, string> {
 	let last = '';
 	const decoder = new StringDecoder(format);
+	const tooLong = () => new Error(`split: line exceeded max size of ${maxLineSize} chars without a delimiter`);
 
 	return new WFTransform(
 		new Transform({
@@ -42,17 +43,18 @@ function splitSlow(
 				last += decoder.write(chunk);
 				const lines = last.split(matcher);
 				const lastIndex = lines.length - 1;
-				for (let i = 0; i < lastIndex; i++) this.push(lines[i]);
-				last = lines[lastIndex];
-				if (last.length > maxLineSize) {
-					return cb(new Error(`split: line exceeded max size of ${maxLineSize} chars without a delimiter`));
+				for (let i = 0; i <= lastIndex; i++) {
+					if (lines[i].length > maxLineSize) return cb(tooLong());
+					if (i < lastIndex) this.push(lines[i]);
 				}
+				last = lines[lastIndex];
 				cb();
 			},
-			flush: function (cb: () => void) {
+			flush: function (cb: (err?: Error) => void) {
 				// Flush the decoder so a truncated trailing multi-byte sequence is
 				// appended to the final line instead of being silently dropped.
 				last += decoder.end();
+				if (last.length > maxLineSize) return cb(tooLong());
 				if (last.length > 0) this.push(last);
 				cb();
 			},
@@ -68,22 +70,31 @@ export function splitFast(
 	let bufferChunks: Buffer[] = [];
 	let accumulatedSize = 0;
 	let lastChunk = Buffer.alloc(0);
+	const tooLong = () => new Error(`splitFast: line exceeded max size of ${maxLineSize} bytes without a delimiter`);
 	const decoder = new StringDecoder(format);
+	// In UTF-16 the delimiter's byte also occurs inside other characters. Searching
+	// for an encoded string instead of a byte only matches whole code units.
+	const isUtf16 = /^(utf-?16le|ucs-?2)$/i.test(format);
+	const delimiter = isUtf16 ? String.fromCharCode(code) : code;
+	const delimiterSize = isUtf16 ? 2 : 1;
 
 	// Helper function to process a buffer, splitting it by `code` and pushing each part.
 	// StringDecoder gracefully handles truncated multi-byte sequences at the tail.
-	function processBuffer(push: (chunk: string) => void) {
+	// Returns an error if a line, including the unfinished last one, is too long.
+	function processBuffer(push: (chunk: string) => void): Error | undefined {
 		const buffer = Buffer.concat([lastChunk, ...bufferChunks]);
 		let start = 0;
 		let end;
 
-		while ((end = buffer.indexOf(code, start)) !== -1) {
+		while ((end = buffer.indexOf(delimiter, start, format)) !== -1) {
+			if (end - start > maxLineSize) return tooLong();
 			push(decoder.write(buffer.subarray(start, end)));
-			start = end + 1;
+			start = end + delimiterSize;
 		}
 
-		// Return any remaining data that doesn't end in `code`
+		// Keep any remaining data that doesn't end in `code`
 		lastChunk = buffer.subarray(start);
+		if (lastChunk.length > maxLineSize) return tooLong();
 	}
 
 	return new WFTransform(
@@ -97,21 +108,19 @@ export function splitFast(
 
 				if (accumulatedSize >= MAX_BUFFER_SIZE) {
 					// Process the concatenated buffer and store any remaining data
-					processBuffer(this.push.bind(this));
+					const error = processBuffer(this.push.bind(this));
+					if (error) return callback(error);
 					bufferChunks = [];
 					accumulatedSize = 0;
-
-					if (lastChunk.length > maxLineSize) {
-						return callback(new Error(`splitFast: line exceeded max size of ${maxLineSize} bytes without a delimiter`));
-					}
 				}
 
 				callback();
 			},
-			flush(callback: () => void) {
+			flush(callback: (err?: Error) => void) {
 				// Process any remaining data in the buffer chunks
 				if (bufferChunks.length > 0 || lastChunk.length > 0) {
-					processBuffer(this.push.bind(this));
+					const error = processBuffer(this.push.bind(this));
+					if (error) return callback(error);
 				}
 				// Fold the trailing bytes and whatever incomplete multi-byte sequence
 				// the decoder still holds into a single final line. Pushing

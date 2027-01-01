@@ -184,6 +184,32 @@ describe('asLines', () => {
 });
 
 describe('split edge cases', () => {
+	it.each([
+		['fast path', '\n'],
+		['slow path', /\n/],
+	])('should enforce maxLineSize on every line (%s)', async (_name, delimiter) => {
+		const run = (text: string) => toArray(fromValue(text).pipe(split(delimiter, 'utf8', 10)));
+
+		expect(await run('0123456789\n0123456789')).toEqual(['0123456789', '0123456789']);
+		await expect(run('ok\n0123456789X\nok\n')).rejects.toThrow(/exceeded max size of 10/);
+		await expect(run('ok\n0123456789X')).rejects.toThrow(/exceeded max size of 10/);
+	});
+
+	it.each(['utf16le', 'utf-16le', 'ucs2', 'ucs-2', 'UTF16LE'] as BufferEncoding[])(
+		'should only split %s text at whole characters',
+		async (encoding) => {
+			// The bytes of \u010a and \u0a00 both contain 0x0a without being a newline.
+			const bytes = Buffer.from('A\u010a\nB\u0a00\u4100\n\nC', 'utf16le');
+			const expected = ['A\u010a', 'B\u0a00\u4100', '', 'C'];
+
+			for (let cut = 0; cut <= bytes.length; cut++) {
+				const chunks = () => fromArray([bytes.subarray(0, cut), bytes.subarray(cut)]);
+				expect(await toArray(chunks().pipe(split('\n', encoding)))).toEqual(expected);
+				expect(await arrayFromAsync(asLines(chunks(), 10, encoding))).toEqual(expected);
+			}
+		},
+	);
+
 	it('should throw for numeric delimiter >= 127', () => {
 		expect(() => split(127)).toThrow('numeric matcher must be < 127');
 	});
