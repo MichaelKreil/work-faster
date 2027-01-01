@@ -132,6 +132,32 @@ describe('readDataFile', () => {
 		expect(mockProgressBarClose).toHaveBeenCalledWith(false);
 	});
 
+	it('should pass CSV options to the parser', async () => {
+		await mockSource('1|"x|y"\n2\n');
+		const onWarning = vi.fn();
+		const reader = await readDataFile('file.csv', { format: 'csv', separator: '|', header: ['a', 'b'], onWarning });
+		expect(await toArray(reader)).toStrictEqual([
+			{ a: '1', b: 'x|y' },
+			{ a: '2', b: undefined },
+		]);
+		expect(onWarning).toHaveBeenCalledTimes(1);
+	});
+
+	it('should emit arrays for CSV files without a header', async () => {
+		await mockSource('1,2\n3,4\n');
+		const rows: string[][] = await toArray(await readDataFile('file.csv', { format: 'csv', header: false }));
+		expect(rows).toStrictEqual([
+			['1', '2'],
+			['3', '4'],
+		]);
+	});
+
+	it('should not open the file if the options are invalid', async () => {
+		vi.mocked(read).mockClear();
+		await expect(readDataFile('file.csv', { format: 'csv', separator: '::' })).rejects.toThrow('"separator"');
+		expect(read).not.toHaveBeenCalled();
+	});
+
 	it('should handle files with unknown format gracefully', async () => {
 		await expect(
 			readDataFile('file.unknown', {

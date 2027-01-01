@@ -1,9 +1,10 @@
 import { ProgressBar } from '../../utils/progress_bar.js';
 import { read } from './read.js';
 import { decompress } from './compress.js';
+import type { CsvOptions } from './csv.js';
 import { parser } from './parser.js';
 import type { Compression, Format } from '../types.js';
-import { WFReadable } from '../classes.js';
+import { WFReadable, WFTransform } from '../classes.js';
 
 /**
  * Reads a data file, optionally decompresses it, and parses it based on the specified format.
@@ -17,10 +18,12 @@ import { WFReadable } from '../classes.js';
  * @param options - Configuration options:
  *   - `compression`: The compression type applied to the file. Supported values are `'gzip'`, `'brotli'`, `'lz4'`, `'zstd'`, or `'none'`.
  *   - `format`: The format of the file content:
- *     - `'csv'`: Comma-separated values, parsed with header detection (delimiter auto-detected from `,`, `;`, or `\t`).
+ *     - `'csv'`: Comma-separated values, parsed with header detection (separator auto-detected from `,`, `;`, `\t` or `|`).
  *     - `'tsv'`: Tab-separated values.
  *     - `'ndjson'`: Newline-delimited JSON.
  *     - `'lines'`: Raw lines of text.
+ *   - For `'csv'` and `'tsv'` also `separator`, `quote`, `escape`, `header`, `encoding`, `strict`, `onWarning`
+ *     and `maxRowSize`, see `CsvOptions`.
  *   - `progress`: Whether to display a progress bar for large files. Requires `size` metadata to be available.
  * @returns An async iterable containing the parsed data:
  *   - `WFReadable<object>` for `'csv'` and `'tsv'`.
@@ -52,7 +55,17 @@ import { WFReadable } from '../classes.js';
  */
 export async function readDataFile(
 	filename: string,
-	options: {
+	options: CsvOptions & {
+		compression?: Compression;
+		format: 'csv' | 'tsv';
+		header: false;
+		progress?: boolean;
+	},
+): Promise<WFReadable<string[]>>;
+
+export async function readDataFile(
+	filename: string,
+	options: CsvOptions & {
 		compression?: Compression;
 		format: 'csv' | 'tsv';
 		progress?: boolean;
@@ -75,21 +88,23 @@ export async function readDataFile(
 
 export async function readDataFile(
 	filename: string,
-	options?: { compression?: Compression; format?: Format; progress?: boolean },
+	options?: CsvOptions & { compression?: Compression; format?: Format; progress?: boolean },
 ): Promise<WFReadable<Record<string, unknown> | string | unknown>>;
 
 // Implementation
 export async function readDataFile(
 	filename: string,
-	options?: { compression?: Compression; format?: Format; progress?: boolean },
+	options?: CsvOptions & { compression?: Compression; format?: Format; progress?: boolean },
 ): Promise<WFReadable<object | string | unknown>> {
-	// Read the initial stream
-	// eslint-disable-next-line prefer-const
-	let { stream, size } = await read(filename);
-
 	const compression: Compression = options?.compression ?? 'none';
 	const format: Format = options?.format ?? 'lines';
 	const progress = options?.progress ?? false;
+
+	// Create the parser first, so that invalid options don't leave a file open.
+	const parse = createParser(format, options);
+
+	// eslint-disable-next-line prefer-const
+	let { stream, size } = await read(filename);
 
 	// Optionally add progress tracking
 	if (progress && size) {
@@ -115,15 +130,18 @@ export async function readDataFile(
 	// Decompress the stream if needed
 	if (compression !== 'none') stream = stream.merge(decompress(compression));
 
-	// Parse the stream based on the specified format
+	return stream.merge(parse);
+}
+
+function createParser(format: Format, options?: CsvOptions): WFTransform<Buffer | string, unknown> {
 	switch (format) {
 		case 'csv':
 		case 'tsv':
-			return stream.merge(parser(format)); // Matches the first overload
+			return parser(format, options);
 		case 'ndjson':
-			return stream.merge(parser(format)); // Matches the second overload
+			return parser(format);
 		case 'lines':
-			return stream.merge(parser(format)); // Matches the third overload
+			return parser(format);
 		default:
 			throw new Error(`Unsupported format: ${format}`);
 	}

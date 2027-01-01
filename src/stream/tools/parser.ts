@@ -2,21 +2,23 @@ import { split } from './split.js';
 import { Format } from '../types.js';
 import { WFTransform } from '../classes.js';
 import { wrapFilterTransform } from './wrapper.js';
-import { skipEmptyLines } from './skip.js';
+import { type CsvOptions, parseCSV } from './csv.js';
 
 /**
  * Parses the content of a stream based on the specified format.
  *
- * **CSV/TSV limitations:** parsing is line- and separator-based only. Quoted
- * fields (`"a,b"`), escaped quotes (`""`), and values containing the separator
- * or embedded newlines are **not** supported - each physical line is split
- * verbatim on the separator. This keeps parsing fast and streaming, but is not
- * RFC 4180 compliant. If your data uses quoting/escaping, use a dedicated CSV
- * parser instead.
+ * CSV and TSV can be adjusted with `options`, see `CsvOptions`. By default, the
+ * separator of CSV files is detected, and quoted fields may contain separators,
+ * line breaks and escaped quotes (`""`). TSV files often contain stray quotes as
+ * normal text, so quoting is off for them unless you set `quote: '"'`.
+ *
+ * All values are strings. Extra columns are dropped and missing ones become
+ * `undefined`. Problems like these are reported as warnings with a line number;
+ * a quote that is never closed is an error.
  *
  * @param format - The format of the data to parse:
- * - `'csv'`: Parses the input as CSV (naive split, see limitations above).
- * - `'tsv'`: Parses the input as tab-separated values (naive split, see limitations above).
+ * - `'csv'`: Parses the input as CSV.
+ * - `'tsv'`: Parses the input as tab-separated values.
  * - `'ndjson'`: Parses the input as newline-delimited JSON (NDJSON). Lines containing just `null` are skipped.
  * - `'lines'`: Treats each line of the input as a separate string (empty lines preserved).
  * @returns A transform that takes raw text and emits parsed data:
@@ -35,69 +37,31 @@ import { skipEmptyLines } from './skip.js';
  *   console.log(obj); // { key: 'value', ... }
  * }
  */
-export function parser(format: 'csv' | 'tsv'): WFTransform<Buffer | string, Record<string, unknown>>;
+export function parser(
+	format: 'csv' | 'tsv',
+	options: CsvOptions & { header: false },
+): WFTransform<Buffer | string, string[]>;
+export function parser(
+	format: 'csv' | 'tsv',
+	options?: CsvOptions,
+): WFTransform<Buffer | string, Record<string, unknown>>;
 export function parser(format: 'ndjson'): WFTransform<Buffer | string, unknown>;
 export function parser(format: 'lines'): WFTransform<Buffer | string, string>;
-export function parser(format: Format): WFTransform<Buffer | string, Record<string, unknown> | string | unknown> {
-	const lines = split();
+export function parser(
+	format: Format,
+	options?: CsvOptions,
+): WFTransform<Buffer | string, Record<string, unknown> | string[] | string | unknown> {
 	switch (format) {
-		// Empty lines are dropped only for the structured formats, where a blank
-		// line carries no record and would otherwise break parsing. For 'lines'
-		// the raw text (including empty lines) is preserved so line positions and
-		// blank-line semantics are not silently lost.
 		case 'csv':
-			return lines.merge(skipEmptyLines()).merge(parseCSV());
 		case 'tsv':
-			return lines.merge(skipEmptyLines()).merge(parseCSV('\t'));
+			return parseCSV(format, options);
 		case 'ndjson':
-			return lines.merge(parseNDJSON());
+			return split().merge(parseNDJSON());
 		case 'lines':
-			return lines;
+			// Empty lines are kept, so that line positions are not silently lost.
+			return split();
 	}
 	throw new Error(`Unknown format: ${format}`);
-}
-
-/**
- * Parses a stream as CSV, assuming the first line is a header row.
- *
- * **Naive split - not RFC 4180.** Each line is split verbatim on the separator;
- * quoted fields, escaped quotes, and separators/newlines embedded in values are
- * not handled. Extra columns beyond the header are dropped and missing columns
- * become `undefined`.
- *
- * @param separator - The column separator. Defaults to autodetection (the
- *   candidate among `,`, `;`, `\t` that yields the most columns on the header).
- * @returns An async iterable yielding objects representing rows of data.
- *
- * @example
- * const csvFastStream = lineStream.merge(parseCSV());
- * for await (const row of csvFastStream) {
- *   console.log(row); // { header1: 'value1', header2: 'value2', ... }
- * }
- */
-function parseCSV(separator: string = ''): WFTransform<string, Record<string, unknown>> {
-	let header: string[] | null = null;
-
-	return wrapFilterTransform((line) => {
-		if (header) {
-			const values = line.split(separator);
-			return Object.fromEntries(header.map((key, i) => [key, values[i]]));
-		} else {
-			if (!separator) {
-				let count = 0;
-
-				[',', ';', '\t'].forEach((s) => {
-					const newCount = line.split(s).length;
-					if (newCount <= count) return;
-					count = newCount;
-					separator = s;
-				});
-			}
-
-			header = line.split(separator);
-			return null;
-		}
-	});
 }
 
 /**

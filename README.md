@@ -198,6 +198,7 @@ it, the stream fails at runtime rather than at construction.
 - **readDataFile**: Reads, optionally decompresses, and parses a data file in one
   call. Takes `{ compression, format, progress }` and returns a `WFReadable` of
   parsed records. `progress` displays a `ProgressBar` and requires a known size.
+  CSV and TSV files have more options, see [Parsing](#functions-parsing).
 - **asBuffer**: Converts a string or buffer-based stream into a buffer stream.
 - **asLines**: Splits a stream by lines or regex pattern.
 - **split** / **splitFast**: Transforms that split a byte stream into lines.
@@ -213,13 +214,47 @@ it, the stream fails at runtime rather than at construction.
   and preserved for `'lines'`. NDJSON lines containing just `null` are skipped,
   because Node streams cannot carry `null`.
 
-**CSV/TSV parsing is a naive split, not RFC 4180.** Each physical line is split
-verbatim on the separator, with the first line taken as the header. Quoted
-fields (`"a,b"`), escaped quotes (`""`), and separators or newlines inside values
-are **not** supported; extra columns beyond the header are dropped and missing
-ones become `undefined`. For `'csv'` the separator is auto-detected from `,`,
-`;`, or tab, by whichever yields the most columns in the header. Use a dedicated
-CSV parser if your data uses quoting or escaping.
+### CSV and TSV
+
+Most files work without any options: line endings, a byte order mark, Excel's
+`sep=;` line and the separator (`,` `;` tab or `|`) are detected. Quoted fields
+may contain separators, line breaks and escaped quotes (`""`). All values are
+strings, so decimal commas and leading zeros stay as they are.
+
+TSV files often contain stray quotes as normal text, so quoting is off for
+`'tsv'`. Set `quote: '"'` for TSV files written by Excel.
+
+`parser(format, options)` and `readDataFile` accept these options:
+
+- `separator`: a single character, if the detection gets it wrong.
+- `quote`: the quote character, or `false` to treat quotes as normal text.
+- `escape`: the character before a quote inside a quoted field, e.g. `'\\'`.
+  Defaults to doubled quotes.
+- `header`: `true` (default) reads column names from the first row. Pass an array
+  to name the columns yourself, or `false` to get each row as an array.
+- `encoding`: e.g. `'windows-1252'`. Defaults to UTF-8; a byte order mark wins.
+- `strict`: fail on the first problem instead of warning about it.
+- `onWarning(warning)`: receives every problem as `{ type, message, line }`.
+- `maxRowSize`: limit for the characters in a row, as protection against
+  malformed files.
+
+Warnings cover rows with a wrong number of columns (extra columns are dropped,
+missing ones become `undefined`), duplicate or empty column names, text after a
+closing quote, an unclear separator and text in the wrong encoding. Without
+`onWarning`, the first warning of each type goes to `process.emitWarning`. A
+quote that is never closed is always an error.
+
+```javascript
+import { Stream } from 'work-faster';
+
+const rows = await Stream.readDataFile('export.csv', {
+	format: 'csv',
+	encoding: 'windows-1252',
+	onWarning: ({ message }) => console.warn(message),
+});
+for await (const row of rows) console.log(row);
+// CSV line 7: expected 3 columns but found 2: "Köln;405,2"
+```
 
 ## functions: Wrapping
 
