@@ -35,6 +35,15 @@ describe('Stream Wrapper Functions', () => {
 			expect(wrap((x: number) => x * 2)).toBeInstanceOf(WFTransform);
 		});
 
+		it('should return wrapped streams unchanged', () => {
+			const readable = wrapRead([1]);
+			const transform = wrapTransform((x: number) => x);
+			const writable = wrapWrite((_: number) => {});
+			expect(wrap(readable)).toBe(readable);
+			expect(wrap(transform)).toBe(transform);
+			expect(wrap(writable)).toBe(writable);
+		});
+
 		it('should throw for unknown stream types', () => {
 			expect(() => wrap({} as Readable)).toThrow('unknown stream');
 		});

@@ -7,6 +7,9 @@ export type WFTransformSource<I = unknown, O = I> =
 	Duplex | ((item: I) => O) | ((item: I) => Promise<O>) | WFTransform<I, O>;
 export type WFWriteSource<I = unknown> = Writable | ((item: I) => void) | ((item: I) => Promise<void>) | WFWritable<I>;
 
+export function wrap<O>(inner: WFReadable<O>): WFReadable<O>;
+export function wrap<I, O>(inner: WFTransform<I, O>): WFTransform<I, O>;
+export function wrap<I>(inner: WFWritable<I>): WFWritable<I>;
 export function wrap(inner: ReadStream): WFReadable<Buffer>;
 export function wrap(inner: WriteStream): WFWritable<Buffer>;
 export function wrap<O = unknown>(inner: Readable | Iterable<O> | AsyncIterable<O>): WFReadable<O>;
@@ -15,8 +18,9 @@ export function wrap<I = unknown, O = I>(
 ): WFTransform<I, O>;
 export function wrap<I = unknown>(inner: Writable): WFWritable<I>;
 export function wrap<I, O>(
-	inner: Readable | Iterable<O> | AsyncIterable<O> | Duplex | ((item: I) => O) | ((item: I) => Promise<O>) | Writable,
+	inner: WFReadSource<O> | WFTransformSource<I, O> | WFWritable<I> | Writable,
 ): WFReadable<O> | WFTransform<I, O> | WFWritable<I> {
+	if (inner instanceof WFReadable || inner instanceof WFTransform || inner instanceof WFWritable) return inner;
 	if (inner instanceof Duplex) return wrapTransform(inner);
 	if (typeof inner == 'function') return wrapTransform(inner);
 
