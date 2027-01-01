@@ -61,6 +61,18 @@ describe('parser', () => {
 			expect(await process('{"name":"Alice","age":30}\n\n{"name":"Bob","age":25}\n', parser('ndjson'))).toEqual(result);
 		});
 
+		it('should ignore blank lines with Windows line endings', async () => {
+			expect(await process('{"a":1}\r\n\r\n{"a":2}\r\n  \r\n', parser('ndjson'))).toEqual([{ a: 1 }, { a: 2 }]);
+		});
+
+		it('should ignore a leading byte order mark', async () => {
+			expect(await process('\ufeff{"a":1}\n{"a":"\ufeff"}\n', parser('ndjson'))).toEqual([{ a: 1 }, { a: '\ufeff' }]);
+		});
+
+		it('should skip null records, which streams cannot carry', async () => {
+			expect(await process('1\nnull\n2\n', parser('ndjson'))).toEqual([1, 2]);
+		});
+
 		it('should throw an error for invalid JSON', async () => {
 			await expect(process('{"name":"Alice","age":30}\n{"name":"Bob",age:25}\n', parser('ndjson'))).rejects.toThrow();
 		});

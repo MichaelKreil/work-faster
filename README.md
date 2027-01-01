@@ -205,7 +205,8 @@ it, the stream fails at runtime rather than at construction.
 
 - **parser**: Returns a transform for a given format — `'csv'`, `'tsv'`,
   `'ndjson'`, or `'lines'`. Empty lines are dropped for the structured formats
-  and preserved for `'lines'`.
+  and preserved for `'lines'`. NDJSON lines containing just `null` are skipped,
+  because Node streams cannot carry `null`.
 
 **CSV/TSV parsing is a naive split, not RFC 4180.** Each physical line is split
 verbatim on the separator, with the first line taken as the header. Quoted
