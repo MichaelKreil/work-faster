@@ -49,6 +49,11 @@ place; when `stderr` is redirected (a log file, a CI job) it emits plain
 newline-terminated lines instead, so no cursor-control escapes end up in the
 captured output.
 
+The ETA follows changes in speed and averages regular pauses in. A single
+unusually long pause is left out, so it doesn't distort the estimate. On a
+terminal the bar keeps updating during pauses and shows how long there has been
+no progress, so call `close()` when you are done, also after an error.
+
 ## function: `forEachAsync`
 
 Executes an asynchronous callback function over items with an optional parallel limit.
