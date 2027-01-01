@@ -44,8 +44,6 @@
     "@vitest/coverage-v8": "^5.1.2",
     "eslint": "^10.17.0",
     "prettier": "^3.10.3",
-    "ts-node": "^10.9.2",
-    "tsx": "^4.23.18",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.79.0",
     "vitest": "^5.1.2"
@@ -54,7 +52,6 @@
     "node": ">=22.0.0"
   },
   "allowScripts": {
-    "esbuild": true,
     "fsevents": true
   }
 }
