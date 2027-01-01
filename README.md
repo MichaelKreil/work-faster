@@ -63,7 +63,8 @@ Executes an asynchronous callback function over items with an optional parallel 
 returned promise rejects with the first error and no further items are pulled,
 but callbacks that had already started keep running to completion in the
 background — so tearing down a resource they use in a `catch`/`finally` can race
-them. Errors thrown by those still-running callbacks are discarded.
+them. Errors thrown by those still-running callbacks are discarded. The iterator
+is closed, so a generator's `finally` block runs, but that is not awaited either.
 
 ## function: `mapAsync`
 

@@ -270,6 +270,39 @@ describe('forEachAsync', () => {
 		});
 	});
 
+	it('should close the iterator when a callback fails', async () => {
+		const closed = vi.fn();
+		async function* generator() {
+			try {
+				yield 1;
+				yield 2;
+				yield 3;
+			} finally {
+				closed();
+			}
+		}
+		const failing = async () => {
+			throw new Error('callback failed');
+		};
+		await expect(forEachAsync(generator(), failing, 2)).rejects.toThrow('callback failed');
+		await new Promise((r) => setTimeout(r, 10));
+		expect(closed).toHaveBeenCalledTimes(1);
+	});
+
+	it('should report the callback error even if closing the iterator fails', async () => {
+		const iterator = {
+			next: () => ({ done: false as const, value: 1 }),
+			return: () => {
+				throw new Error('close failed');
+			},
+		};
+		const failing = async () => {
+			throw new Error('callback failed');
+		};
+		await expect(forEachAsync(iterator, failing, 1)).rejects.toThrow('callback failed');
+		await new Promise((r) => setTimeout(r, 10));
+	});
+
 	it('should handle errors from an asynchronous generator', async () => {
 		async function* asyncErrorGenerator() {
 			yield 1;

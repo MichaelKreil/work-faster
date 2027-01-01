@@ -27,6 +27,9 @@ import os from 'node:os';
  * - Errors thrown by those still-running callbacks are discarded. Only the first
  *   error is reported; later ones are neither rethrown nor surfaced as unhandled
  *   rejections.
+ *
+ * The iterator is closed after a failed callback, as `for await` would do, so a
+ * generator's `finally` block runs. The returned promise does not wait for it.
  */
 export function forEachAsync<I>(
 	items: Iterable<I> | AsyncIterable<I> | Iterator<I> | AsyncIterator<I> | IterableIterator<I>,
@@ -55,6 +58,12 @@ export function forEachAsync<I>(
 		return next;
 	}
 
+	// Runs after any pending pull. Errors are dropped because the callback's own
+	// error is the one to report.
+	function closeIterator(): void {
+		pulling.then(() => iterator.return?.()).catch(() => undefined);
+	}
+
 	return new Promise((resolve, reject) => {
 		let active = 0;
 
@@ -80,6 +89,7 @@ export function forEachAsync<I>(
 				try {
 					await callback(result.value, currentIndex);
 				} catch (err) {
+					if (!finished) closeIterator();
 					return fail(err);
 				} finally {
 					active--;
