@@ -1,5 +1,5 @@
 import { spawn } from './spawn.js';
-import { fromValue, toString } from './utils.js';
+import { fromArray, fromValue, toString } from './utils.js';
 
 describe('spawn', () => {
 	it('should return the first 8 bytes of input using "head -c 8"', async () => {
@@ -64,5 +64,18 @@ describe('spawn', () => {
 		await expect(toString(fromValue('').pipe(spawn('sh', ['-c', 'kill -TERM $$'])))).rejects.toThrow(
 			/Process killed by signal SIGTERM/,
 		);
+	});
+
+	it('should not stall when the output is consumed slowly', async () => {
+		// The pauses fill the readable buffer, which makes Transform park its
+		// write callback until the next _read.
+		const chunkSize = 64 * 1024;
+		const source = fromArray(Array<Buffer>(40).fill(Buffer.alloc(chunkSize, 0x41)));
+		let bytes = 0;
+		for await (const chunk of source.merge(spawn('cat', []))) {
+			bytes += chunk.length;
+			await new Promise((r) => setTimeout(r, 2));
+		}
+		expect(bytes).toBe(40 * chunkSize);
 	});
 });
