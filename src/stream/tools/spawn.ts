@@ -68,8 +68,11 @@ export function spawn(command: string, args: string[]): WFTransform<Buffer | str
 	cp.stdout.on('end', () => {
 		// Nothing to push; close is handled via the child's exit.
 	});
-	transformStream._read = () => {
+	// Transform's own _read releases a write callback that was parked because the
+	// readable buffer was full, so it still has to run or the stream deadlocks.
+	transformStream._read = (size) => {
 		cp.stdout.resume();
+		Transform.prototype._read.call(transformStream, size);
 	};
 
 	cp.stderr.on('data', (data: Buffer) => {
