@@ -1,7 +1,7 @@
 import { split } from './split.js';
 import { Format } from '../types.js';
 import { WFTransform } from '../classes.js';
-import { wrapFilterTransform, wrapTransform } from './wrapper.js';
+import { wrapFilterTransform } from './wrapper.js';
 import { skipEmptyLines } from './skip.js';
 
 /**
@@ -17,21 +17,20 @@ import { skipEmptyLines } from './skip.js';
  * @param format - The format of the data to parse:
  * - `'csv'`: Parses the input as CSV (naive split, see limitations above).
  * - `'tsv'`: Parses the input as tab-separated values (naive split, see limitations above).
- * - `'ndjson'`: Parses the input as newline-delimited JSON (NDJSON).
+ * - `'ndjson'`: Parses the input as newline-delimited JSON (NDJSON). Lines containing just `null` are skipped.
  * - `'lines'`: Treats each line of the input as a separate string (empty lines preserved).
- * @param stream - A readable stream containing the input data.
- * @returns An async iterable yielding parsed data:
+ * @returns A transform that takes raw text and emits parsed data:
  * - For `'csv'` and `'tsv'`: Objects representing rows of data.
  * - For `'ndjson'`: Parsed JSON objects.
  * - For `'lines'`: Strings representing individual lines.
  *
  * @example
- * const csvStream = parser('csv', inputStream);
+ * const csvStream = inputStream.merge(parser('csv'));
  * for await (const row of csvStream) {
  *   console.log(row); // { column1: 'value1', column2: 'value2', ... }
  * }
  *
- * const jsonStream = parser('ndjson', inputStream);
+ * const jsonStream = inputStream.merge(parser('ndjson'));
  * for await (const obj of jsonStream) {
  *   console.log(obj); // { key: 'value', ... }
  * }
@@ -51,7 +50,7 @@ export function parser(format: Format): WFTransform<Buffer | string, Record<stri
 		case 'tsv':
 			return lines.merge(skipEmptyLines()).merge(parseCSV('\t'));
 		case 'ndjson':
-			return lines.merge(skipEmptyLines()).merge(parseNDJSON());
+			return lines.merge(parseNDJSON());
 		case 'lines':
 			return lines;
 	}
@@ -71,7 +70,7 @@ export function parser(format: Format): WFTransform<Buffer | string, Record<stri
  * @returns An async iterable yielding objects representing rows of data.
  *
  * @example
- * const csvFastStream = parseCSV(inputStream);
+ * const csvFastStream = lineStream.merge(parseCSV());
  * for await (const row of csvFastStream) {
  *   console.log(row); // { header1: 'value1', header2: 'value2', ... }
  * }
@@ -102,17 +101,30 @@ function parseCSV(separator: string = ''): WFTransform<string, Record<string, un
 }
 
 /**
- * Parses a stream as newline-delimited JSON (NDJSON).
+ * Parses a stream as newline-delimited JSON (NDJSON). Blank lines and a leading
+ * byte order mark are ignored.
  *
- * @param stream - A readable stream containing JSON objects, one per line.
- * @returns An async iterable yielding parsed JSON objects.
+ * **Caveat:** Node streams use `null` as end-of-stream, so a line containing
+ * just `null` cannot be emitted and is skipped.
+ *
+ * @returns A transform from lines to parsed JSON values.
  *
  * @example
- * const jsonStream = parseNDJSON(inputStream);
+ * const jsonStream = lineStream.merge(parseNDJSON());
  * for await (const obj of jsonStream) {
  *   console.log(obj); // { key: 'value', ... }
  * }
  */
 function parseNDJSON(): WFTransform<string, unknown> {
-	return wrapTransform((line) => JSON.parse(line));
+	let isFirstLine = true;
+
+	return wrapFilterTransform((line) => {
+		if (isFirstLine) {
+			isFirstLine = false;
+			if (line.startsWith('\ufeff')) line = line.slice(1);
+		}
+		// Also covers lines holding only the '\r' of a Windows line ending.
+		if (!line.trim()) return null;
+		return JSON.parse(line);
+	});
 }
