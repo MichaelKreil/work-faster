@@ -7,6 +7,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.8.0] - 2027-01-01
+
+### Features
+
+- **stream:** export WFReadable, WFTransform and WFWritable ([530c47a](https://github.com/MichaelKreil/work-faster/commit/530c47a2d4c6b9460965e4ea9201a7e0b4fd1cc8))
+- **csv:** support quoted fields, more file styles and warnings ([36ac3e6](https://github.com/MichaelKreil/work-faster/commit/36ac3e68e631ca9dd3cfcc1b3edc243e73b5b79c))
+
+### Bug Fixes
+
+- **spawn:** prevent deadlock when output is read slowly ([b7113ca](https://github.com/MichaelKreil/work-faster/commit/b7113ca9f681a9641e5a4a7150988d04548508f9))
+- **stream:** report errors and early closes instead of crashing or hanging ([ccdf357](https://github.com/MichaelKreil/work-faster/commit/ccdf35700069c2977a22767b1ace97eb170d4e4b))
+- **split:** split UTF-16 text at whole characters and enforce maxLineSize ([d59d310](https://github.com/MichaelKreil/work-faster/commit/d59d310a854b19ccacaa99f3fdb7275a15af93ba))
+- **for-each-async:** close the iterator after a failed callback ([75119da](https://github.com/MichaelKreil/work-faster/commit/75119da4c71ace2381efb2f4bf6e322aa00cca16))
+- **parser:** accept Windows line endings and a byte order mark in NDJSON ([dee459d](https://github.com/MichaelKreil/work-faster/commit/dee459daf20972bb590450b29c3a0330dafdfbbc))
+- **wrapper:** return already wrapped streams unchanged from wrap() ([091331b](https://github.com/MichaelKreil/work-faster/commit/091331b2c7938c7e121fafd6f629ec21f8a77193))
+- **progress-bar:** estimate the ETA reliably despite pauses and speed changes ([6b3a5c4](https://github.com/MichaelKreil/work-faster/commit/6b3a5c4cf24569458413b4406f5af17a8ecf2b67))
+
+### Documentation
+
+- **changelog:** remove released entries from Unreleased ([e54dc10](https://github.com/MichaelKreil/work-faster/commit/e54dc10f6096d81494075a76ba989ea0cfcfeb27))
+
+### Build System
+
+- remove unused ts-node and tsx ([beb7769](https://github.com/MichaelKreil/work-faster/commit/beb77692f6819ccd2557fdaecaa46ada65fae822))
+
+### CI/CD
+
+- **dependabot:** hold back TypeScript major updates ([76ae6d8](https://github.com/MichaelKreil/work-faster/commit/76ae6d863d1aa00ea37e7e33deb13e8a16019175))
+- test on Node 26 and avoid duplicate runs ([f05974a](https://github.com/MichaelKreil/work-faster/commit/f05974a22227b90952efa3777b7af362f582f36e))
+
+### Chores
+
+- update devDependencies to latest versions ([4c6b4ad](https://github.com/MichaelKreil/work-faster/commit/4c6b4ad3af5590f8e87fe343bb4d9f48d28b4201))
+- update devDependencies to latest versions ([eb14f96](https://github.com/MichaelKreil/work-faster/commit/eb14f96becc7e1d530aec19e9b55abe2bf90de5e))
+
 ## [2.7.2] - 2026-10-11
 
 ### Chores

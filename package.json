@@ -1,6 +1,6 @@
 {
   "name": "work-faster",
-  "version": "2.7.2",
+  "version": "2.8.0",
   "description": "same as array.forEach, but in parallel",
   "scripts": {
     "build": "rm -rf dist && tsc -p tsconfig.build.json",
