@@ -5,6 +5,7 @@ import type { CsvOptions } from './csv.js';
 import { parser } from './parser.js';
 import type { Compression, Format } from '../types.js';
 import { WFReadable, WFTransform } from '../classes.js';
+import { wrapRead } from './wrapper.js';
 
 /**
  * Reads a data file, optionally decompresses it, and parses it based on the specified format.
@@ -24,6 +25,9 @@ import { WFReadable, WFTransform } from '../classes.js';
  *     - `'lines'`: Raw lines of text.
  *   - For `'csv'` and `'tsv'` also `separator`, `quote`, `escape`, `header`, `encoding`, `strict`, `onWarning`
  *     and `maxRowSize`, see `CsvOptions`.
+ *   - `limit`: Maximum number of records to return. The file is closed as soon as they have been read. Header
+ *     and skipped blank lines don't count. Text is parsed in blocks, so problems shortly after the limit can
+ *     still be reported.
  *   - `progress`: Whether to display a progress bar for large files. Requires `size` metadata to be available.
  * @returns An async iterable containing the parsed data:
  *   - `WFReadable<object>` for `'csv'` and `'tsv'`.
@@ -59,6 +63,7 @@ export async function readDataFile(
 		compression?: Compression;
 		format: 'csv' | 'tsv';
 		header: false;
+		limit?: number;
 		progress?: boolean;
 	},
 ): Promise<WFReadable<string[]>>;
@@ -68,13 +73,14 @@ export async function readDataFile(
 	options: CsvOptions & {
 		compression?: Compression;
 		format: 'csv' | 'tsv';
+		limit?: number;
 		progress?: boolean;
 	},
 ): Promise<WFReadable<Record<string, unknown>>>;
 
 export async function readDataFile(
 	filename: string,
-	options: { compression?: Compression; format: 'ndjson'; progress?: boolean },
+	options: { compression?: Compression; format: 'ndjson'; limit?: number; progress?: boolean },
 ): Promise<WFReadable<unknown>>;
 
 export async function readDataFile(
@@ -82,23 +88,28 @@ export async function readDataFile(
 	options: {
 		compression?: Compression;
 		format: 'lines' | undefined;
+		limit?: number;
 		progress?: boolean;
 	},
 ): Promise<WFReadable<string>>;
 
 export async function readDataFile(
 	filename: string,
-	options?: CsvOptions & { compression?: Compression; format?: Format; progress?: boolean },
+	options?: CsvOptions & { compression?: Compression; format?: Format; limit?: number; progress?: boolean },
 ): Promise<WFReadable<Record<string, unknown> | string | unknown>>;
 
 // Implementation
 export async function readDataFile(
 	filename: string,
-	options?: CsvOptions & { compression?: Compression; format?: Format; progress?: boolean },
+	options?: CsvOptions & { compression?: Compression; format?: Format; limit?: number; progress?: boolean },
 ): Promise<WFReadable<object | string | unknown>> {
 	const compression: Compression = options?.compression ?? 'none';
 	const format: Format = options?.format ?? 'lines';
 	const progress = options?.progress ?? false;
+	const limit = options?.limit;
+	if (limit !== undefined && !(Number.isInteger(limit) && limit >= 0)) {
+		throw new RangeError(`limit must be a non-negative integer, got ${limit}`);
+	}
 
 	// Create the parser first, so that invalid options don't leave a file open.
 	const parse = createParser(format, options);
@@ -132,7 +143,33 @@ export async function readDataFile(
 	// Decompress the stream if needed
 	if (compression !== 'none') stream = stream.merge(decompress(compression));
 
-	return stream.merge(parse);
+	const records = stream.merge(parse);
+	if (limit === undefined) return records;
+
+	const limited = wrapRead(takeFirst(records, limit));
+	// A generator that was never started can't clean up after itself.
+	limited.inner.once('close', () => records.inner.destroy());
+	return limited;
+}
+
+// Leaving the loop destroys the stream, and with it the source it reads from.
+// That happens before the last record is passed on, so the file doesn't stay
+// open until the consumer asks for more.
+async function* takeFirst<T>(stream: WFReadable<T>, limit: number): AsyncGenerator<T> {
+	if (limit === 0) {
+		stream.inner.destroy();
+		return;
+	}
+	let count = 0;
+	let last: T;
+	for await (const record of stream) {
+		if (++count === limit) {
+			last = record;
+			break;
+		}
+		yield record;
+	}
+	if (count === limit) yield last!;
 }
 
 function createParser(format: Format, options?: CsvOptions): WFTransform<Buffer | string, unknown> {

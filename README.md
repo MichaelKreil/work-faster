@@ -196,8 +196,10 @@ it, the stream fails at runtime rather than at construction.
   - `size` comes from the final response's `content-length`, so it is `0` for
     chunked responses.
 - **readDataFile**: Reads, optionally decompresses, and parses a data file in one
-  call. Takes `{ compression, format, progress }` and returns a `WFReadable` of
-  parsed records. `progress` displays a `ProgressBar` and requires a known size.
+  call. Takes `{ compression, format, limit, progress }` and returns a
+  `WFReadable` of parsed records. `limit` returns only the first records and then
+  closes the file, e.g. for a preview. `progress` displays a `ProgressBar` and
+  requires a known size.
   CSV and TSV files have more options, see [Parsing](#functions-parsing).
 - **asBuffer**: Converts a string or buffer-based stream into a buffer stream.
 - **asLines**: Splits a stream by lines or regex pattern.

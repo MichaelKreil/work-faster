@@ -153,6 +153,69 @@ describe('readDataFile', () => {
 		expect(mockProgressBarClose).toHaveBeenCalledTimes(1);
 	});
 
+	describe('limit', () => {
+		it.each<{ format: Format; input: string; expected: unknown[] }>([
+			{
+				format: 'csv',
+				input: 'a,b\n1,"x\ny"\n\n2,z\n3,z\n',
+				expected: [
+					{ a: '1', b: 'x\ny' },
+					{ a: '2', b: 'z' },
+				],
+			},
+			{ format: 'tsv', input: 'a\n1\n2\n3\n', expected: [{ a: '1' }, { a: '2' }] },
+			{ format: 'ndjson', input: '1\n\n2\n3\n', expected: [1, 2] },
+			{ format: 'lines', input: '1\n\n2\n3\n', expected: ['1', ''] },
+		])('should return only the first records of $format files', async ({ format, input, expected }) => {
+			await mockSource(input);
+			expect(await toArray(await readDataFile('file', { format, limit: 2 }))).toStrictEqual(expected);
+		});
+
+		it.each([
+			[0, 0],
+			[3, 3],
+			[4, 3],
+			[undefined, 3],
+		])('should handle a limit of %s for 3 records', async (limit, expected) => {
+			await mockSource('1\n2\n3\n');
+			expect((await toArray(await readDataFile('file', { format: 'lines', limit }))).length).toBe(expected);
+		});
+
+		it.each([0, 1, 1000])('should stop reading and close the file after %i records', async (limit) => {
+			const source = mockEndlessSource();
+			const reader = await readDataFile('file', { format: 'lines', limit, progress: true });
+			expect((await toArray(reader)).length).toBe(limit);
+			await new Promise((r) => setTimeout(r, 20));
+			expect(source.destroyed).toBe(true);
+			expect(mockProgressBarClose).toHaveBeenCalledTimes(1);
+		});
+
+		it('should close the file if the consumer stops before the limit', async () => {
+			const source = mockEndlessSource();
+			for await (const _ of await readDataFile('file', { format: 'lines', limit: 1000 })) break;
+			await new Promise((r) => setTimeout(r, 20));
+			expect(source.destroyed).toBe(true);
+		});
+
+		it('should close the file if nothing is ever read', async () => {
+			const source = mockEndlessSource();
+			(await readDataFile('file', { format: 'lines', limit: 10 })).inner.destroy();
+			await new Promise((r) => setTimeout(r, 20));
+			expect(source.destroyed).toBe(true);
+		});
+
+		it('should still report errors before the limit is reached', async () => {
+			await mockSource('1\nnope\n');
+			await expect(toArray(await readDataFile('file', { format: 'ndjson', limit: 5 }))).rejects.toThrow('JSON');
+		});
+
+		it.each([-1, 1.5, NaN, Infinity])('should reject a limit of %s before opening the file', async (limit) => {
+			vi.mocked(read).mockClear();
+			await expect(readDataFile('file', { format: 'lines', limit })).rejects.toThrow(/limit must be/);
+			expect(read).not.toHaveBeenCalled();
+		});
+	});
+
 	it('should pass CSV options to the parser', async () => {
 		await mockSource('1|"x|y"\n2\n');
 		const onWarning = vi.fn();
